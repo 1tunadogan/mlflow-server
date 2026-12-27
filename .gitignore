@@ -1,0 +1,7 @@
+# Secrets & local runtime data
+.env
+artifacts/
+auth/
+*.sql
+*.dump
+.DS_Store

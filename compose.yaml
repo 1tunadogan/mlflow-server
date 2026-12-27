@@ -1,0 +1,70 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: mlflow-postgres
+    restart: unless-stopped
+    mem_limit: 256m
+    logging: *default-logging
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - mlflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+      start_interval: 2s
+
+  mlflow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        MLFLOW_VERSION: ${MLFLOW_VERSION}
+    image: local/mlflow:${MLFLOW_VERSION}
+    container_name: mlflow
+    restart: unless-stopped
+    init: true
+    mem_limit: 1g
+    logging: *default-logging
+    environment:
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT}:5000"
+    volumes:
+      - ./artifacts:/mlflow/artifacts
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --workers=${MLFLOW_WORKERS}
+      - --backend-store-uri=postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      - --serve-artifacts
+      - --artifacts-destination=/mlflow/artifacts
+      - --enable-workspaces
+      - --allowed-hosts=localhost:*,127.0.0.1:*,mlflow.orb.local:*
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health')"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+      start_interval: 2s
+
+volumes:
+  mlflow_pgdata:
+    name: mlflow_pgdata
